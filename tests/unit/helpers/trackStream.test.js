@@ -80,4 +80,35 @@ describe('helpers::trackStream', () => {
     expect(onProgress.mock.calls).toEqual([[2], [3], [4]]);
     expect(onFinish).toHaveBeenCalledExactlyOnceWith(undefined);
   });
+
+  it('reads the bytes of DataView chunks instead of dropping them', async () => {
+    const source = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new DataView(new Uint8Array([1, 2, 3, 4]).buffer, 1, 2));
+        controller.close();
+      },
+    });
+    const chunks = [];
+    for await (const chunk of trackStream(source, 65536, () => {})) {
+      chunks.push([...chunk]);
+    }
+    expect(chunks).toEqual([[2, 3]]);
+  });
+
+  it('slices DataView and multi-byte TypedArray chunks by byte', async () => {
+    const source = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new DataView(new Uint8Array([1, 2, 3, 4, 5]).buffer, 1, 3));
+        controller.enqueue(new Uint16Array([0x0102, 0x0304]));
+        controller.close();
+      },
+    });
+    const onProgress = vi.fn();
+    const chunks = [];
+    for await (const chunk of trackStream(source, 2, onProgress)) {
+      chunks.push([...chunk]);
+    }
+    expect(chunks).toEqual([[2, 3], [4], [2, 1], [4, 3]]);
+    expect(onProgress.mock.calls).toEqual([[2], [3], [5], [7]]);
+  });
 });
